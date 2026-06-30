@@ -29,12 +29,31 @@ import {
 } from "@presentation/components/discount-form/BundleProductEditor";
 import { StatusBadge } from "@presentation/components/common/StatusBadge";
 
+const GET_PRODUCTS = `#graphql
+  query getProducts($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product { id title featuredImage { url } }
+    }
+  }
+`;
+
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const container = createContainer(admin, session.shop);
   const discount = await container.getBundleDiscount.execute(params.id!);
   if (!discount) throw new Response("Not found", { status: 404 });
-  return { discount };
+
+  const productIds = discount.products.map((p) => p.productId);
+  const res = await admin.graphql(GET_PRODUCTS, { variables: { ids: productIds } });
+  const gqlData = await res.json();
+  const productMap = new Map<string, { title: string; imageUrl?: string }>(
+    (gqlData.data?.nodes ?? []).filter(Boolean).map((n: { id: string; title: string; featuredImage?: { url: string } }) => [
+      n.id,
+      { title: n.title, imageUrl: n.featuredImage?.url },
+    ]),
+  );
+
+  return { discount, productMap: Object.fromEntries(productMap) };
 };
 
 export const action = async ({ request, params }: ActionFunctionArgs) => {
@@ -45,7 +64,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   try {
     if (intent === "delete") {
-      await container.deleteBundleDiscount.execute(params.id!);
+      await container.deleteBundleDiscount.execute(params.id!, session.shop);
       return redirect("/app/bundle");
     }
 
@@ -70,7 +89,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 };
 
 export default function EditBundleDiscount() {
-  const { discount } = useLoaderData<typeof loader>();
+  const { discount, productMap } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const submit = useSubmit();
   const navigate = useNavigate();
@@ -84,7 +103,8 @@ export default function EditBundleDiscount() {
   const [products, setProducts] = useState<BundleProductFormData[]>(
     discount.products.map((p) => ({
       productId: p.productId,
-      title: p.productId,
+      title: productMap[p.productId]?.title ?? p.productId,
+      imageUrl: productMap[p.productId]?.imageUrl,
       quantity: String(p.quantity),
     })),
   );

@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI × Clean Architecture — Volume Discounts App</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, 'Segoe UI', sans-serif;
+  background: #0a0f1e; color: #e2e8f0;
+  overflow: hidden; height: 100vh; width: 100vw;
+}
+
+/* ── deck ── */
+.deck { position: relative; width: 100%; height: 100%; }
+.slide {
+  display: none; position: absolute; inset: 0;
+  padding: 38px 64px 60px;
+  flex-direction: column; justify-content: flex-start;
+  animation: fadeUp .32s ease both;
+  overflow: hidden;
+}
+.slide.active { display: flex; }
+.slide.center { justify-content: center; align-items: center; text-align: center; }
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(14px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+/* subtle dot grid */
+.slide::before {
+  content:''; position:absolute; inset:0; z-index:0; pointer-events:none;
+  background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.slide > * { position: relative; z-index: 1; }
+
+/* backgrounds */
+.bg-base  { background: #0f172a; }
+.bg-alt   { background: #111827; }
+.bg-cover {
+  background: radial-gradient(ellipse 80% 60% at 50% 30%, rgba(34,197,94,.13) 0%, transparent 68%),
+              radial-gradient(ellipse 55% 50% at 85% 80%, rgba(59,130,246,.09) 0%, transparent 65%),
+              #0a0f1e;
+}
+
+/* ── progress ── */
+#prog {
+  position:fixed; top:0; left:0; height:2px; z-index:300;
+  background: linear-gradient(90deg,#22c55e,#3b82f6,#8b5cf6);
+  transition: width .4s cubic-bezier(.4,0,.2,1);
+}
+#ctr { position:fixed; bottom:28px; left:40px; font-size:.75rem; color:#334155; }
+
+/* ── nav ── */
+.nav { position:fixed; bottom:20px; right:36px; display:flex; gap:10px; z-index:300; }
+.nbtn {
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14);
+  color:#cbd5e1; padding:8px 22px; border-radius:8px;
+  cursor:pointer; font-size:.83rem; font-weight:600; letter-spacing:.3px;
+  transition: all .18s;
+}
+.nbtn:hover:not(:disabled) { background:rgba(34,197,94,.18); border-color:rgba(34,197,94,.5); color:#4ade80; }
+.nbtn:disabled { opacity:.22; cursor:default; }
+
+/* ── slide num ── */
+.sh-num { position:absolute; top:20px; right:36px; font-size:.72rem; color:#1e3a5f; font-weight:700; letter-spacing:.5px; }
+
+/* ── slide header ── */
+.sh { display:flex; align-items:center; gap:14px; margin-bottom:24px; }
+.sh-icon {
+  width:42px; height:42px; border-radius:10px; flex-shrink:0;
+  display:flex; align-items:center; justify-content:center; font-size:1.25rem;
+}
+.i-g { background:rgba(34,197,94,.15);  border:1px solid rgba(34,197,94,.3);  }
+.i-b { background:rgba(59,130,246,.15); border:1px solid rgba(59,130,246,.3); }
+.i-p { background:rgba(168,85,247,.15); border:1px solid rgba(168,85,247,.3); }
+.i-o { background:rgba(249,115,22,.15); border:1px solid rgba(249,115,22,.3); }
+.i-y { background:rgba(234,179,8,.15);  border:1px solid rgba(234,179,8,.3);  }
+.i-c { background:rgba(6,182,212,.15);  border:1px solid rgba(6,182,212,.3);  }
+.i-r { background:rgba(239,68,68,.15);  border:1px solid rgba(239,68,68,.3);  }
+
+.sh-title { font-size:1.75rem; font-weight:800; color:#f8fafc; line-height:1.15; }
+
+/* ── cover ── */
+.eyebrow {
+  display:inline-block; margin-bottom:22px;
+  background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.3);
+  color:#4ade80; padding:5px 18px; border-radius:20px;
+  font-size:.75rem; font-weight:700; letter-spacing:1.5px; text-transform:uppercase;
+}
+.c-h1 { font-size:2.9rem; font-weight:900; color:#f8fafc; line-height:1.06; margin-bottom:14px; }
+.c-h1 em { color:#22c55e; font-style:normal; }
+.c-sub { font-size:1rem; color:#64748b; margin-bottom:28px; max-width:620px; line-height:1.6; }
+.pills { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-bottom:26px; }
+.pill { padding:5px 14px; border-radius:20px; font-size:.76rem; font-weight:600; border:1px solid; }
+.p-g { color:#22c55e; border-color:rgba(34,197,94,.4);  background:rgba(34,197,94,.08); }
+.p-b { color:#60a5fa; border-color:rgba(59,130,246,.4); background:rgba(59,130,246,.08); }
+.p-p { color:#c084fc; border-color:rgba(168,85,247,.4); background:rgba(168,85,247,.08); }
+.p-o { color:#fb923c; border-color:rgba(249,115,22,.4); background:rgba(249,115,22,.08); }
+.p-c { color:#22d3ee; border-color:rgba(6,182,212,.4);  background:rgba(6,182,212,.08); }
+.p-r { color:#f87171; border-color:rgba(239,68,68,.4);  background:rgba(239,68,68,.08); }
+
+/* ── grids ── */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+
+/* ── cards ── */
+.card {
+  background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08);
+  border-radius:11px; padding:14px;
+}
+.c-g { background:rgba(34,197,94,.06);  border-color:rgba(34,197,94,.25); }
+.c-b { background:rgba(59,130,246,.06); border-color:rgba(59,130,246,.25); }
+.c-p { background:rgba(168,85,247,.06); border-color:rgba(168,85,247,.25); }
+.c-o { background:rgba(249,115,22,.06); border-color:rgba(249,115,22,.25); }
+.c-r { background:rgba(239,68,68,.06);  border-color:rgba(239,68,68,.25); }
+.c-y { background:rgba(234,179,8,.06);  border-color:rgba(234,179,8,.25); }
+.c-c { background:rgba(6,182,212,.06);  border-color:rgba(6,182,212,.25); }
+.ct { font-size:.88rem; font-weight:700; color:#f1f5f9; margin-bottom:5px; }
+.cd { font-size:.76rem; color:#94a3b8; line-height:1.55; }
+
+/* ── list items ── */
+.li {
+  display:flex; align-items:flex-start; gap:11px;
+  background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.07);
+  border-radius:9px; padding:10px 13px; margin-bottom:7px;
+}
+.li-ico { font-size:.95rem; flex-shrink:0; margin-top:1px; }
+.li-t { font-size:.86rem; font-weight:600; color:#f1f5f9; margin-bottom:2px; }
+.li-d { font-size:.75rem; color:#94a3b8; line-height:1.5; }
+
+/* ── code block ── */
+.cb {
+  background:#060d1a; border:1px solid rgba(255,255,255,.1);
+  border-radius:10px; padding:13px 15px;
+  font-family:'Cascadia Code','Consolas',monospace;
+  font-size:.73rem; line-height:1.9; color:#7dd3fc; overflow:hidden;
+}
+.cb .cm { color:#2d4a6e; }
+.cb .kw { color:#818cf8; }
+.cb .ty { color:#fbbf24; }
+.cb .gr { color:#4ade80; }
+.cb .re { color:#f87171; }
+.cb .or { color:#fb923c; }
+.cb .wh { color:#e2e8f0; }
+.cb .dm { color:#64748b; }
+
+/* ── highlight boxes ── */
+.hg { background:rgba(34,197,94,.07);  border:1px solid rgba(34,197,94,.3);  border-radius:9px; padding:10px 14px; font-size:.79rem; color:#86efac; line-height:1.6; margin-top:10px; }
+.hg strong { color:#4ade80; }
+.hb { background:rgba(59,130,246,.07); border:1px solid rgba(59,130,246,.3); border-radius:9px; padding:10px 14px; font-size:.79rem; color:#93c5fd; line-height:1.6; margin-top:10px; }
+.hb strong { color:#60a5fa; }
+.hr { background:rgba(239,68,68,.07);  border:1px solid rgba(239,68,68,.3);  border-radius:9px; padding:10px 14px; font-size:.79rem; color:#fca5a5; line-height:1.6; margin-top:10px; }
+.hr strong { color:#f87171; }
+
+/* ── section labels ── */
+.sec { font-size:.72rem; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; margin-bottom:9px; }
+.sg { color:#22c55e; } .sb { color:#60a5fa; } .sp { color:#c084fc; }
+.so { color:#fb923c; } .sr { color:#f87171; } .sc { color:#22d3ee; } .sy { color:#facc15; }
+
+/* ── flow ── */
+.flow { display:flex; align-items:stretch; gap:0; margin-bottom:14px; }
+.fs {
+  flex:1; border-radius:10px; padding:12px 8px; text-align:center;
+  border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.03);
+}
+.fs-l { font-size:.62rem; font-weight:700; letter-spacing:1px; text-transform:uppercase; margin-bottom:4px; }
+.fs-t { font-size:.86rem; font-weight:700; color:#f1f5f9; margin-bottom:4px; }
+.fs-b { font-size:.68rem; color:#64748b; line-height:1.6; }
+.fs.f1{border-color:rgba(59,130,246,.4);} .fs.f1 .fs-l{color:#60a5fa;}
+.fs.f2{border-color:rgba(34,197,94,.4);} .fs.f2 .fs-l{color:#22c55e;}
+.fs.f3{border-color:rgba(168,85,247,.4);}.fs.f3 .fs-l{color:#c084fc;}
+.fs.f4{border-color:rgba(249,115,22,.4);}.fs.f4 .fs-l{color:#fb923c;}
+.fs.f5{border-color:rgba(6,182,212,.4);} .fs.f5 .fs-l{color:#22d3ee;}
+.fs.f6{border-color:rgba(239,68,68,.4);} .fs.f6 .fs-l{color:#f87171;}
+.farr { color:#22c55e; padding:0 3px; display:flex; align-items:center; flex-shrink:0; font-size:.95rem; }
+
+/* ── stats ── */
+.stats { display:flex; gap:10px; margin-bottom:14px; }
+.stat {
+  flex:1; text-align:center;
+  background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09);
+  border-radius:11px; padding:13px 6px;
+}
+.stat-n { font-size:2rem; font-weight:900; color:#22c55e; }
+.stat-l { font-size:.68rem; color:#64748b; margin-top:3px; line-height:1.4; }
+
+/* ── lessons ── */
+.les { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+.lnum {
+  width:23px; height:23px; flex-shrink:0; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-size:.7rem; font-weight:800; background:rgba(34,197,94,.18); color:#4ade80;
+}
+.ltxt { font-size:.79rem; color:#94a3b8; line-height:1.55; }
+.ltxt strong { color:#e2e8f0; }
+
+/* ── skill tag ── */
+.skill-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.skill {
+  padding:4px 12px; border-radius:20px; font-size:.74rem; font-weight:600;
+  border:1px solid; display:inline-flex; align-items:center; gap:5px;
+}
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<div id="ctr"></div>
+<div class="deck">
+
+<!-- ══ S1 · COVER ══ -->
+<div class="slide bg-cover center active">
+  <div class="eyebrow">Project Tốt Nghiệp · 2026</div>
+  <h1 class="c-h1">Ứng dụng <em>AI</em> vào<br>xây dựng Shopify App</h1>
+  <p class="c-sub">Từ ý tưởng → Plan → Kiến trúc → Use Case → Unit Test → Code<br>với AI làm partner tại mọi bước</p>
+  <div class="pills">
+    <span class="pill p-g">Claude Code (AI)</span>
+    <span class="pill p-b">Clean Architecture</span>
+    <span class="pill p-p">TDD · Use Case Driven</span>
+    <span class="pill p-o">Shopify Functions</span>
+    <span class="pill p-c">Remix v2 · Prisma</span>
+    <span class="pill p-r">Unit Test First</span>
+  </div>
+  <p style="font-size:.82rem; color:#334155;">haipham2199ht@gmail.com · xipat-volume-discounts-app</p>
+</div>
+
+<!-- ══ S2 · Ý TƯỞNG ══ -->
+<div class="slide bg-base">
+  <div class="sh-num">01 / 10</div>
+  <div class="sh"><div class="sh-icon i-b">💡</div><h2 class="sh-title">Ý tưởng — AI như một senior dev</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="li"><div class="li-ico">❌</div><div>
+        <div class="li-t">Cách dùng AI thông thường</div>
+        <div class="li-d">"Viết cho tôi app Shopify discount" → code lộn xộn, không structure, không maintain được, hỏi lại từ đầu mỗi phiên.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">✅</div><div>
+        <div class="li-t">Cách dùng trong project này</div>
+        <div class="li-d">Cung cấp <strong style="color:#4ade80;">kiến trúc + plan + use case + test</strong> trước → AI implement từng piece nhỏ, đúng layer, nhất quán từ đầu đến cuối.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">🔑</div><div>
+        <div class="li-t">AI giỏi "how" — Human lo "what" và "why"</div>
+        <div class="li-d">Human: kiến trúc, domain rules, user stories, test spec. AI: boilerplate, mappers, routing — nhanh và chính xác.</div>
+      </div></div>
+    </div>
+    <div>
+      <div class="sec sg">Quy trình 6 bước — mỗi bước AI hỗ trợ</div>
+      <div class="card c-b" style="margin-bottom:7px;"><div class="ct">① Plan theo module độc lập</div><div class="cd">Mỗi module chạy được ngay khi xong, demo được.</div></div>
+      <div class="card c-p" style="margin-bottom:7px;"><div class="ct">② Thiết kế kiến trúc → CLAUDE.md</div><div class="cd">Encode rules 1 lần, AI tự enforce mọi turn.</div></div>
+      <div class="card c-o" style="margin-bottom:7px;"><div class="ct">③ Viết Use Case với pattern cố định</div><div class="cd">validate → save → sync → DTO. AI điền nội dung.</div></div>
+      <div class="card c-r" style="margin-bottom:7px;"><div class="ct">④ Viết Unit Test <em style="color:#f87171;">trước</em> khi code</div><div class="cd">Test = spec rõ cho AI. AI biết "done" là gì.</div></div>
+      <div class="card c-g"><div class="ct">⑤ Chi task bottom-up · ⑥ Verify</div><div class="cd">Domain → App → Infra → UI. Typecheck + test sau mỗi task.</div></div>
+    </div>
+  </div>
+  <div class="hg"><strong>Công thức:</strong> CLAUDE.md + docs/modules + docs/tests + chi task nhỏ = AI output chất lượng, không cần refactor lại sau</div>
+</div>
+
+<!-- ══ S3 · TỔ CHỨC TÀI LIỆU ══ -->
+<div class="slide bg-alt">
+  <div class="sh-num">02 / 10</div>
+  <div class="sh"><div class="sh-icon i-c">📁</div><h2 class="sh-title">Tổ chức tài liệu — tách module, tách task, tách test</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sr">Vấn đề: 1 file plan.md khổng lồ</div>
+      <div class="li" style="margin-bottom:6px;"><div class="li-ico">❌</div><div>
+        <div class="li-t">AI đọc sai context</div>
+        <div class="li-d">600 dòng PRODUCT_PLAN.md → AI lẫn lộn Module 1 và 3, implement sai scope, phải nhắc lại nhiều lần.</div>
+      </div></div>
+      <div class="li" style="margin-bottom:10px;"><div class="li-ico">❌</div><div>
+        <div class="li-t">Thiếu test docs → không biết "done"</div>
+        <div class="li-d">Không có test cases → AI implement xong không verify được, human cũng không có checklist.</div>
+      </div></div>
+      <div class="sec sg">Giải pháp: docs/ 3 lớp</div>
+      <div class="cb">
+<span class="gr">docs/</span>
+├── <span class="ty">modules/</span>      <span class="cm">← User Stories + AC</span>
+│   ├── 01-tiered-pricing.md
+│   ├── 02-bundle-discount.md
+│   └── 03-buy-x-get-y.md
+│
+├── <span class="ty">tasks/</span>        <span class="cm">← Checklist + prompt AI</span>
+│   ├── foundation.md
+│   └── 01-tiered-pricing-tasks.md
+│
+└── <span class="ty">tests/</span>        <span class="cm">← Test cases theo module</span>
+    ├── 01-tiered-pricing-tests.md
+    ├── 02-bundle-tests.md
+    └── 03-bxgy-tests.md
+      </div>
+    </div>
+    <div>
+      <div class="sec sb">Cách feed AI — 3 giai đoạn mỗi module</div>
+      <div class="card c-b" style="margin-bottom:8px;">
+        <div class="ct">Giai đoạn 1 — Understand</div>
+        <div class="cd">Feed <code style="color:#22d3ee;">modules/0X.md</code> → AI hiểu scope: US + AC. Không đọc module khác, không lẫn context.</div>
+      </div>
+      <div class="card c-r" style="margin-bottom:8px;">
+        <div class="ct">Giai đoạn 2 — Test First</div>
+        <div class="cd">Feed <code style="color:#f87171;">tests/0X-tests.md</code> → AI viết test cases trước khi implement. Đây là spec rõ nhất có thể cho AI.</div>
+      </div>
+      <div class="card c-p" style="margin-bottom:8px;">
+        <div class="ct">Giai đoạn 3 — Implement</div>
+        <div class="cd">Feed <code style="color:#c084fc;">tasks/0X-tasks.md</code> → AI implement từng layer, chạy test sau mỗi task, verify xanh → next task.</div>
+      </div>
+      <div class="hg"><strong>Kết quả:</strong> AI luôn có context đúng. Output sạch scope. Test pass = module done.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S4 · PLAN MODULE ══ -->
+<div class="slide bg-base">
+  <div class="sh-num">03 / 10</div>
+  <div class="sh"><div class="sh-icon i-g">📋</div><h2 class="sh-title">Plan — mỗi module độc lập, chạy được ngay</h2></div>
+
+  <div class="flow">
+    <div class="fs f1"><div class="fs-l">Foundation</div><div class="fs-t">🏗️ Nền tảng</div><div class="fs-b">Clean Arch<br>Prisma schema<br>DI Container<br>Auth + Routing<br><span style="color:#475569;font-size:.62rem;">shared · 1 lần</span></div></div>
+    <div class="farr">→</div>
+    <div class="fs f2"><div class="fs-l">Module 1</div><div class="fs-t">📊 Tiered</div><div class="fs-b">Domain → Test<br>→ UseCase<br>→ Infra → UI<br><span style="color:#4ade80;font-size:.7rem;font-weight:700;">✓ Demo ngay</span></div></div>
+    <div class="farr">→</div>
+    <div class="fs f3"><div class="fs-l">Module 2</div><div class="fs-t">📦 Bundle</div><div class="fs-b">Domain → Test<br>→ UseCase<br>→ Infra → UI<br><span style="color:#4ade80;font-size:.7rem;font-weight:700;">✓ Demo ngay</span></div></div>
+    <div class="farr">→</div>
+    <div class="fs f4"><div class="fs-l">Module 3</div><div class="fs-t">🎁 Buy X Get Y</div><div class="fs-b">Domain → Test<br>→ UseCase<br>→ Infra → UI<br><span style="color:#4ade80;font-size:.7rem;font-weight:700;">✓ Demo ngay</span></div></div>
+    <div class="farr">→</div>
+    <div class="fs f5"><div class="fs-l">Polish</div><div class="fs-t">✨ Dashboard</div><div class="fs-b">Settings<br>Scheduling<br>Widget<br>Deploy</div></div>
+  </div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sg">Tại sao module độc lập?</div>
+      <div class="li"><div class="li-ico">🚀</div><div>
+        <div class="li-t">Demo ngay sau mỗi module</div>
+        <div class="li-d">Xong Module 1 = end-to-end: tạo rule → DB → Shopify Function apply discount tại checkout.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">🔁</div><div>
+        <div class="li-t">Module sau tái dùng pattern</div>
+        <div class="li-d">Bundle + BXGY copy pattern từ Tiered Pricing. AI implement nhanh hơn × 2–3 lần, human chỉ đổi domain logic.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">📁</div><div>
+        <div class="li-t">Docs riêng từng module</div>
+        <div class="li-d">modules/ + tasks/ + tests/ tách riêng → AI chỉ thấy context của module đang làm.</div>
+      </div></div>
+    </div>
+    <div>
+      <div class="sec sb">User Story — docs/modules/01-tiered-pricing.md</div>
+      <div class="cb">
+<span class="cm">## US-1.1: Tạo Tiered Pricing</span>
+<span class="kw">As a</span> merchant,
+<span class="kw">I want to</span> tạo giảm giá theo số lượng,
+<span class="kw">So that</span> khách mua nhiều hơn.
+
+<span class="cm">Acceptance Criteria:</span>
+<span class="gr">- [x]</span> Nhập title, chọn sản phẩm (ALL/cụ thể)
+<span class="gr">- [x]</span> Thêm tiers: minQty, maxQty, discount%
+<span class="gr">- [x]</span> Validate tiers không overlap nhau
+<span class="gr">- [x]</span> Save → DB → Shopify Function sync
+
+<span class="cm">→ Done = tạo được + checkout apply discount</span>
+      </div>
+      <div class="hb"><strong>AC = định nghĩa "done".</strong> Không có AC → AI implement mãi không xong hoặc implement sai scope.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S5 · KIẾN TRÚC ══ -->
+<div class="slide bg-alt">
+  <div class="sh-num">04 / 10</div>
+  <div class="sh"><div class="sh-icon i-p">🏗️</div><h2 class="sh-title">Kiến trúc Clean Architecture — encode vào CLAUDE.md</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sp">Dependency chỉ đi vào trong</div>
+      <div class="cb" style="margin-bottom:10px;">
+<span class="cm"># CLAUDE.md — dependency flow</span>
+<span class="kw">Presentation</span> → <span class="kw">Application</span> → <span class="ty">Domain</span>
+                              ↑
+                    <span class="kw">Infrastructure</span>
+
+<span class="ty">Domain</span>:          ZERO external deps. Pure TS.
+<span class="kw">Application</span>:     Use cases · DTOs · Ports
+<span class="kw">Infrastructure</span>:  Prisma repos · Shopify clients
+<span class="kw">Presentation</span>:    Polaris UI · thin Remix routes
+      </div>
+      <div class="li"><div class="li-ico">📜</div><div>
+        <div class="li-t">CLAUDE.md = constitution của project</div>
+        <div class="li-d">Encode 1 lần → AI tự enforce mọi turn. Không cần nhắc "đừng import Prisma vào Domain".</div>
+      </div></div>
+      <div class="li"><div class="li-ico">🛠️</div><div>
+        <div class="li-t">AI dùng để hỏi kiến trúc + thiết kế</div>
+        <div class="li-d">"Thiết kế IDiscountSyncPort sao cho 3 module share 1 Shopify Function node" → AI đề xuất combined metafield pattern.</div>
+      </div></div>
+    </div>
+    <div>
+      <div class="sec sg">Naming conventions — AI follow tự động</div>
+      <div class="cb">
+<span class="cm">### Route Rules (CLAUDE.md)</span>
+<span class="kw">Routes MUST be thin</span> (max 20 lines per loader)
+<span class="kw">Pattern:</span> authenticate → DI container
+          → call use case → return response
+<span class="re">NO business logic in routes</span>
+
+<span class="cm">### Naming</span>
+<span class="kw">Entities:</span>   PascalCase        (<span class="ty">TieredPricing</span>)
+<span class="kw">Interfaces:</span> I prefix          (<span class="ty">ITieredPricingRepo</span>)
+<span class="kw">Use Cases:</span>  {Action}{Entity}   (<span class="ty">CreateTieredPricingUseCase</span>)
+<span class="kw">Ports:</span>      I{Name}Port       (<span class="ty">IDiscountSyncPort</span>)
+
+<span class="cm">### DI Container</span>
+<span class="kw">Simple factory function</span>, no DI framework
+container.server.ts wires everything
+      </div>
+      <div class="hg"><strong>Kết quả:</strong> AI generate đúng layer từ lần đầu. Code review chỉ cần check business logic, không cần check structure.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S6 · USE CASE ══ -->
+<div class="slide bg-base">
+  <div class="sh-num">05 / 10</div>
+  <div class="sh"><div class="sh-icon i-o">⚙️</div><h2 class="sh-title">Viết Use Case — pattern cố định, AI chỉ điền nội dung</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="sec so">Pattern — AI luôn follow</div>
+      <div class="cb">
+<span class="cm">// CreateTieredPricingUseCase.ts</span>
+<span class="kw">export class</span> <span class="ty">CreateTieredPricingUseCase</span> {
+  <span class="kw">constructor</span>(
+    <span class="kw">private readonly</span> repo: <span class="ty">ITieredPricingRepository</span>,
+    <span class="kw">private readonly</span> sync: <span class="ty">IDiscountSyncPort</span>,
+  ) {}
+
+  <span class="kw">async</span> execute(shop: <span class="ty">string</span>, req: <span class="ty">CreateRequest</span>) {
+    <span class="cm">// 1. Validate domain rules</span>
+    <span class="kw">if</span> (!req.title.trim()) <span class="kw">throw new</span> <span class="re">InvalidDiscountError</span>()
+    validateTiers(req.tiers)    <span class="cm">// no overlap</span>
+
+    <span class="cm">// 2. Build entity (pure domain)</span>
+    <span class="kw">const</span> entity = <span class="kw">new</span> <span class="ty">TieredPricing</span>({
+      ...req, status: DiscountStatus.<span class="gr">active</span>() })
+
+    <span class="cm">// 3. Persist + 4. Sync Shopify</span>
+    <span class="kw">await</span> this.repo.<span class="gr">save</span>(entity)
+    <span class="kw">await</span> this.sync.<span class="gr">syncAllRules</span>(shop)
+
+    <span class="kw">return</span> TieredPricingMapper.<span class="gr">toDTO</span>(entity)
+  }
+}
+      </div>
+    </div>
+    <div>
+      <div class="sec sb">Cách prompt AI cho use case đúng</div>
+      <div class="li"><div class="li-ico">1️⃣</div><div>
+        <div class="li-t">Feed User Story + AC từ docs/modules/</div>
+        <div class="li-d">"Implement US-1.1. Application layer, nhận ITieredPricingRepository + IDiscountSyncPort qua constructor."</div>
+      </div></div>
+      <div class="li"><div class="li-ico">2️⃣</div><div>
+        <div class="li-t">Chỉ rõ pattern phải follow</div>
+        <div class="li-d">"Follow: validate → build entity → save → sync → return DTO. Không import Prisma, không gọi Shopify trực tiếp."</div>
+      </div></div>
+      <div class="li"><div class="li-ico">3️⃣</div><div>
+        <div class="li-t">15 use cases nhất quán</div>
+        <div class="li-d">Create/Update/Delete/Get/List × 3 modules. Cùng pattern, cùng naming, cùng error handling — AI generate lần lượt.</div>
+      </div></div>
+      <div class="hb"><strong>Domain entity pure:</strong> TieredPricing không biết Prisma, không biết Shopify. CLAUDE.md enforce — AI không được vi phạm.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S7 · UNIT TEST FIRST ══ -->
+<div class="slide bg-alt">
+  <div class="sh-num">06 / 10</div>
+  <div class="sh"><div class="sh-icon i-r">🧪</div><h2 class="sh-title">Unit Test trước khi code — TDD với AI</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sr">Tại sao phải test trước?</div>
+      <div class="li"><div class="li-ico">🎯</div><div>
+        <div class="li-t">Test = spec rõ nhất cho AI</div>
+        <div class="li-d">Feed test cases → AI biết chính xác output mong đợi. Không còn implement "đại khái đúng" rồi phải sửa.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">🔒</div><div>
+        <div class="li-t">Domain layer dễ test nhất</div>
+        <div class="li-d">Entity + Value Objects pure TypeScript → test ngay, không cần mock DB hay Shopify. AI viết test + implement trong cùng 1 task.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">⚡</div><div>
+        <div class="li-t">Bắt AI hallucination sớm</div>
+        <div class="li-d">AI hay "quên" edge cases (% &gt; 100, tier overlap, bundle &lt; 2 sản phẩm). Test đỏ → AI fix ngay, không tích lũy bug.</div>
+      </div></div>
+      <div class="hr"><strong>Quy tắc:</strong> Viết docs/tests/0X.md <em style="color:#f87171;">trước</em> khi prompt AI implement. Test xanh = module done.</div>
+    </div>
+    <div>
+      <div class="sec sg">docs/tests/01-tiered-pricing-tests.md</div>
+      <div class="cb">
+<span class="cm">## Unit Tests — Domain Layer</span>
+
+<span class="cm">### TC-1.01 — Entity hợp lệ</span>
+<span class="dm">Input:</span>  tiers=[{min:5,max:9,10%},{min:10,20%}]
+<span class="gr">Expect:</span> entity.status=ACTIVE, tiers.length=2
+
+<span class="cm">### TC-1.02 — Title rỗng → throw</span>
+<span class="dm">Input:</span>  title="   "
+<span class="re">Expect:</span> throw InvalidDiscountError
+
+<span class="cm">### TC-1.03 — Tier overlap → throw</span>
+<span class="dm">Input:</span>  [{min:1,max:10},{min:8,max:20}]
+<span class="re">Expect:</span> throw OverlappingTiersError
+
+<span class="cm">### TC-1.04 — Discount % &gt; 100 → throw</span>
+<span class="dm">Input:</span>  discountValue=150, PERCENTAGE
+<span class="re">Expect:</span> throw InvalidDiscountError
+
+<span class="cm">## Integration Tests — Use Case</span>
+<span class="cm">### TC-1.06 — Create gọi sync đúng</span>
+<span class="dm">Input:</span>  valid CreateRequest, shop="x.myshopify.com"
+<span class="gr">Expect:</span> repo.save ×1 · sync.syncAllRules(shop) ×1
+<span class="gr">        </span>return DTO với status=ACTIVE
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S8 · CHI TASK ══ -->
+<div class="slide bg-base">
+  <div class="sh-num">07 / 10</div>
+  <div class="sh"><div class="sh-icon i-c">🔀</div><h2 class="sh-title">Chi task bottom-up — 1 task = 1 layer = 1 AI prompt</h2></div>
+
+  <div class="flow">
+    <div class="fs f1"><div class="fs-l">Task 1</div><div class="fs-t">Domain</div><div class="fs-b">Entity<br>Value Objects<br>Interfaces<br>Errors</div></div>
+    <div class="farr">→</div>
+    <div class="fs f6"><div class="fs-l">Task 2</div><div class="fs-t">🧪 Test Domain</div><div class="fs-b">TC-1.01→TC-1.05<br>viết + chạy<br><span style="color:#4ade80;font-weight:700;font-size:.7rem;">all pass ✓</span></div></div>
+    <div class="farr">→</div>
+    <div class="fs f2"><div class="fs-l">Task 3</div><div class="fs-t">Application</div><div class="fs-b">DTOs · Mappers<br>5 Use Cases<br>IDiscountSyncPort</div></div>
+    <div class="farr">→</div>
+    <div class="fs f3"><div class="fs-l">Task 4</div><div class="fs-t">Infrastructure</div><div class="fs-b">Prisma Repo<br>Mapper<br>SyncService</div></div>
+    <div class="farr">→</div>
+    <div class="fs f4"><div class="fs-l">Task 5</div><div class="fs-t">UI + Verify</div><div class="fs-b">Polaris UI<br>Remix Routes<br>typecheck + store</div></div>
+  </div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sc">Tại sao bottom-up + test sau Domain?</div>
+      <div class="li"><div class="li-ico">🔒</div><div>
+        <div class="li-t">Domain trước = foundation vững</div>
+        <div class="li-d">Entity thuần TypeScript → test ngay, không cần DB. AI không thể inject Prisma vì chưa có infrastructure.</div>
+      </div></div>
+      <div class="li"><div class="li-ico">🎯</div><div>
+        <div class="li-t">Test pass = Domain đúng → tiếp tục</div>
+        <div class="li-d">Nếu domain rules sai từ đầu, bug sẽ lan ra Application và Infra. Catch sớm ở Task 2 tốt hơn catch ở Task 5.</div>
+      </div></div>
+    </div>
+    <div>
+      <div class="sec sg">docs/tasks/01-tiered-pricing-tasks.md</div>
+      <div class="cb">
+<span class="cm"># Task 1.1 — Domain Layer</span>
+<span class="gr">- [ ]</span> TieredPricing entity, DiscountRule VO
+<span class="gr">- [ ]</span> DiscountValue, QuantityRange, ProductSelection
+<span class="gr">- [ ]</span> ITieredPricingRepository interface
+<span class="gr">- [ ]</span> InvalidDiscountError, OverlappingTiersError
+
+<span class="cm"># Task 1.2 — Unit Tests (TRƯỚC KHI CODE USE CASE)</span>
+<span class="gr">- [ ]</span> TC-1.01 đến TC-1.05  <span class="re"># domain validation</span>
+<span class="gr">- [ ]</span> TC-1.06, TC-1.07     <span class="re"># use case integration</span>
+<span class="or">     → All tests GREEN → mới sang Task 1.3</span>
+
+<span class="cm">Prompt AI:</span>
+<span class="dm">"Implement Task 1.1. ZERO Prisma/Shopify.</span>
+<span class="dm"> Sau đó viết test theo TC-1.01→TC-1.05."</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S9 · KỸ NĂNG / SKILL ══ -->
+<div class="slide bg-alt">
+  <div class="sh-num">08 / 10</div>
+  <div class="sh"><div class="sh-icon i-y">🎓</div><h2 class="sh-title">Kỹ năng học được qua dự án</h2></div>
+
+  <div class="g2">
+    <div>
+      <div class="sec sy">Kỹ năng kỹ thuật</div>
+      <div class="skill-row">
+        <span class="skill p-b">🏗️ Clean Architecture</span>
+        <span class="skill p-p">⚙️ Use Case Design</span>
+        <span class="skill p-g">🧪 TDD / Unit Testing</span>
+        <span class="skill p-o">📦 Domain-Driven Design</span>
+        <span class="skill p-c">🔌 Port & Adapter Pattern</span>
+        <span class="skill p-r">🗃️ Prisma ORM</span>
+        <span class="skill p-b">⚡ Shopify Functions (WASM)</span>
+        <span class="skill p-g">🛍️ Shopify GraphQL API</span>
+        <span class="skill p-p">🎨 Shopify Polaris UI</span>
+        <span class="skill p-c">🔀 Remix v2 + Vite</span>
+      </div>
+      <div class="sec sy" style="margin-top:12px;">Kỹ năng dùng AI hiệu quả</div>
+      <div class="skill-row">
+        <span class="skill p-g">📋 Prompt Engineering</span>
+        <span class="skill p-b">📁 Context Management</span>
+        <span class="skill p-r">✅ AI Code Review</span>
+        <span class="skill p-o">🔍 Verify AI Output</span>
+        <span class="skill p-p">📜 CLAUDE.md / AI Rules</span>
+      </div>
+    </div>
+    <div>
+      <div class="sec sb">Bài học cụ thể qua từng kỹ năng</div>
+      <div class="card c-b" style="margin-bottom:7px;">
+        <div class="ct">🏗️ Clean Architecture</div>
+        <div class="cd">Tự thiết kế 4 layers từ đầu, enforce ranh giới layer qua CLAUDE.md. AI không bao giờ vi phạm nếu rules rõ ràng.</div>
+      </div>
+      <div class="card c-r" style="margin-bottom:7px;">
+        <div class="ct">🧪 TDD với AI</div>
+        <div class="cd">Viết test case trước khi implement — đây là cách bắt AI hallucination sớm nhất. Domain entity là lớp lý tưởng để TDD.</div>
+      </div>
+      <div class="card c-o" style="margin-bottom:7px;">
+        <div class="ct">⚡ Shopify Functions</div>
+        <div class="cd">1 WASM function xử lý 3 loại discount qua combined metafield. AI đề xuất architecture, human review business priority.</div>
+      </div>
+      <div class="card c-p">
+        <div class="ct">📋 Prompt Engineering</div>
+        <div class="cd">Feed đúng context (module file + test file + pattern) → AI output đúng scope, đúng layer, lần đầu tiên, không cần sửa nhiều.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ S10 · KẾT QUẢ + BÀI HỌC ══ -->
+<div class="slide bg-cover center">
+  <div class="sh-num">09 / 10</div>
+  <div class="eyebrow">Key Takeaways</div>
+  <h2 style="font-size:2.1rem; font-weight:900; color:#f8fafc; margin-bottom:20px; line-height:1.1;">
+    AI hiệu quả khi <em style="color:#22c55e;">context rõ ràng</em>
+  </h2>
+
+  <div class="stats" style="max-width:820px; margin:0 auto 18px;">
+    <div class="stat"><div class="stat-n">3</div><div class="stat-l">Modules độc lập<br>chạy được</div></div>
+    <div class="stat"><div class="stat-n">15</div><div class="stat-l">Use Cases<br>CRUD × 3</div></div>
+    <div class="stat"><div class="stat-n">30+</div><div class="stat-l">Test Cases<br>unit + manual</div></div>
+    <div class="stat"><div class="stat-n">1</div><div class="stat-l">Shopify Function<br>3 modules</div></div>
+    <div class="stat"><div class="stat-n">10+</div><div class="stat-l">Kỹ năng<br>học được</div></div>
+  </div>
+
+  <div class="g2" style="text-align:left; max-width:860px; margin:0 auto 16px;">
+    <div>
+      <div class="les"><div class="lnum">1</div><div class="ltxt"><strong>Plan theo module độc lập.</strong> Demo được sau mỗi module, không chờ toàn bộ app xong.</div></div>
+      <div class="les"><div class="lnum">2</div><div class="ltxt"><strong>Tách docs: modules/ + tasks/ + tests/.</strong> AI chỉ thấy context của module đang làm. Output sạch scope.</div></div>
+      <div class="les"><div class="lnum">3</div><div class="ltxt"><strong>Viết Unit Test TRƯỚC khi code.</strong> Test = spec rõ cho AI. Domain layer dễ test nhất, catch bug sớm nhất.</div></div>
+      <div class="les"><div class="lnum">4</div><div class="ltxt"><strong>CLAUDE.md = AI constitution.</strong> Encode kiến trúc 1 lần. AI tự enforce, không vi phạm layer.</div></div>
+    </div>
+    <div>
+      <div class="les"><div class="lnum">5</div><div class="ltxt"><strong>Use Case pattern cố định.</strong> validate → save → sync. AI điền nội dung. 15 use cases nhất quán.</div></div>
+      <div class="les"><div class="lnum">6</div><div class="ltxt"><strong>Chi task bottom-up: Domain → Test → App → Infra → UI.</strong> Mỗi task = 1 layer = 1 prompt. AI không confuse.</div></div>
+      <div class="les"><div class="lnum">7</div><div class="ltxt"><strong>AI giỏi "how", human lo "what" và "why".</strong> Human: domain rules, test spec, edge cases. AI: code.</div></div>
+      <div class="les"><div class="lnum">8</div><div class="ltxt"><strong>Verify sau mỗi task.</strong> typecheck → test green → manual store. Bắt AI hallucination sớm, không tích lũy.</div></div>
+    </div>
+  </div>
+
+  <div class="hg" style="max-width:820px; margin:0 auto;">
+    <strong>Quy trình hoàn chỉnh:</strong>
+    Plan (US+AC) → CLAUDE.md → docs/tests (viết test) → docs/tasks (chi task) → AI: Domain → Test xanh → UseCase → Infra → UI → Demo module → Next
+  </div>
+</div>
+
+</div><!-- /deck -->
+
+<div class="nav">
+  <button class="nbtn" id="prev" onclick="go(-1)" disabled>← Prev</button>
+  <button class="nbtn" id="next" onclick="go(1)">Next →</button>
+</div>
+
+<script>
+  let cur = 0;
+  const slides = [...document.querySelectorAll('.slide')];
+  const n = slides.length;
+
+  function go(d) {
+    const nx = cur + d;
+    if (nx < 0 || nx >= n) return;
+    slides[cur].classList.remove('active');
+    cur = nx;
+    slides[cur].classList.add('active');
+    document.getElementById('prev').disabled = cur === 0;
+    document.getElementById('next').disabled = cur === n - 1;
+    document.getElementById('prog').style.width = ((cur+1)/n*100) + '%';
+    document.getElementById('ctr').textContent = (cur+1) + ' / ' + n;
+  }
+
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight','ArrowDown',' '].includes(e.key)) { e.preventDefault(); go(1); }
+    if (['ArrowLeft','ArrowUp'].includes(e.key))        { e.preventDefault(); go(-1); }
+  });
+
+  document.getElementById('prog').style.width = (1/n*100) + '%';
+  document.getElementById('ctr').textContent = '1 / ' + n;
+</script>
+</body>
+</html>

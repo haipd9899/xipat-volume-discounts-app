@@ -45,7 +45,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   try {
     if (intent === "delete") {
-      await container.deleteBuyXGetY.execute(params.id!);
+      await container.deleteBuyXGetY.execute(params.id!, session.shop);
       return redirect("/app/buy-x-get-y");
     }
 

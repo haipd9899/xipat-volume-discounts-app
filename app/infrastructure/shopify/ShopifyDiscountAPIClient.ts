@@ -11,22 +11,20 @@ import {
   DISCOUNT_AUTOMATIC_APP_DELETE,
 } from "./graphql/mutations/discountAutomaticApp";
 
+const FUNCTION_HANDLE =
+  process.env.SHOPIFY_DISCOUNT_FUNCTION_HANDLE ?? "volume-discounts";
+
 export class ShopifyDiscountAPIClient implements IShopifyDiscountAPI {
   constructor(private readonly admin: AdminApiContext) {}
 
   async createAutomaticDiscount(
     input: CreateDiscountInput,
   ): Promise<ShopifyDiscountResult> {
-    const functionId = process.env.SHOPIFY_DISCOUNT_FUNCTION_ID;
-    if (!functionId) {
-      throw new Error("SHOPIFY_DISCOUNT_FUNCTION_ID is not set in environment variables.");
-    }
-
     const response = await this.admin.graphql(DISCOUNT_AUTOMATIC_APP_CREATE, {
       variables: {
         automaticAppDiscount: {
           title: input.title,
-          functionId,
+          functionHandle: FUNCTION_HANDLE,
           startsAt: input.startsAt || new Date().toISOString(),
           endsAt: input.endsAt || null,
           metafields: [

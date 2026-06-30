@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { DiscountValue } from "@domain/value-objects/DiscountValue";
 import type { IBundleDiscountRepository } from "@domain/repository-interfaces/IBundleDiscountRepository";
-import type { IShopifyDiscountAPI } from "../../ports/IShopifyDiscountAPI";
+import type { IDiscountSyncPort } from "../../ports/IDiscountSyncPort";
 import type { UpdateBundleDiscountRequest, BundleDiscountDTO } from "../../dtos/BundleDiscountDTO";
 import { BundleDiscountMapper } from "../../mappers/BundleDiscountMapper";
 
 export class UpdateBundleDiscountUseCase {
   constructor(
     private readonly repository: IBundleDiscountRepository,
-    private readonly shopifyDiscountAPI: IShopifyDiscountAPI,
+    private readonly discountSync: IDiscountSyncPort,
   ) {}
 
   async execute(input: UpdateBundleDiscountRequest): Promise<BundleDiscountDTO> {
@@ -34,27 +34,7 @@ export class UpdateBundleDiscountUseCase {
     entity.updatedAt = new Date();
 
     const saved = await this.repository.save(entity);
-
-    if (saved.shopifyDiscountId) {
-      const metafieldConfig = JSON.stringify({
-        type: "BUNDLE",
-        products: saved.requiredProducts.map((p) => ({
-          productId: p.productId,
-          variantId: p.variantId,
-          quantity: p.quantity,
-        })),
-        discountType: saved.discountValue.type,
-        discountValue: saved.discountValue.value,
-      });
-
-      await this.shopifyDiscountAPI.updateAutomaticDiscount({
-        discountId: saved.shopifyDiscountId,
-        title: saved.title,
-        startsAt: saved.startsAt?.toISOString(),
-        endsAt: saved.endsAt?.toISOString(),
-        metafieldConfig,
-      });
-    }
+    await this.discountSync.syncAllRules(entity.shop);
 
     return BundleDiscountMapper.toDTO(saved);
   }

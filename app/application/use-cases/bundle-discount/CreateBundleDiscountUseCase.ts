@@ -3,27 +3,24 @@ import { BundleDiscount } from "@domain/entities/BundleDiscount";
 import { DiscountStatus } from "@domain/value-objects/DiscountStatus";
 import { DiscountValue } from "@domain/value-objects/DiscountValue";
 import type { IBundleDiscountRepository } from "@domain/repository-interfaces/IBundleDiscountRepository";
-import type { IShopifyDiscountAPI } from "../../ports/IShopifyDiscountAPI";
+import type { IDiscountSyncPort } from "../../ports/IDiscountSyncPort";
 import type { CreateBundleDiscountRequest, BundleDiscountDTO } from "../../dtos/BundleDiscountDTO";
 import { BundleDiscountMapper } from "../../mappers/BundleDiscountMapper";
 
 export class CreateBundleDiscountUseCase {
   constructor(
     private readonly repository: IBundleDiscountRepository,
-    private readonly shopifyDiscountAPI: IShopifyDiscountAPI,
+    private readonly discountSync: IDiscountSyncPort,
   ) {}
 
-  async execute(
-    shop: string,
-    input: CreateBundleDiscountRequest,
-  ): Promise<BundleDiscountDTO> {
+  async execute(shop: string, input: CreateBundleDiscountRequest): Promise<BundleDiscountDTO> {
     const now = new Date();
 
     const entity = new BundleDiscount({
       id: randomUUID(),
       shop,
       title: input.title,
-      status: DiscountStatus.draft(),
+      status: DiscountStatus.active(),
       discountValue: new DiscountValue(input.discountType, input.discountValue),
       requiredProducts: input.products.map((p) => ({
         id: randomUUID(),
@@ -38,31 +35,8 @@ export class CreateBundleDiscountUseCase {
     });
 
     entity.validate();
-
     const saved = await this.repository.save(entity);
-
-    const metafieldConfig = JSON.stringify({
-      type: "BUNDLE",
-      products: saved.requiredProducts.map((p) => ({
-        productId: p.productId,
-        variantId: p.variantId,
-        quantity: p.quantity,
-      })),
-      discountType: saved.discountValue.type,
-      discountValue: saved.discountValue.value,
-    });
-
-    const result = await this.shopifyDiscountAPI.createAutomaticDiscount({
-      title: saved.title,
-      startsAt: saved.startsAt?.toISOString(),
-      endsAt: saved.endsAt?.toISOString(),
-      metafieldConfig,
-    });
-
-    if (result.success) {
-      saved.shopifyDiscountId = result.discountId;
-      await this.repository.save(saved);
-    }
+    await this.discountSync.syncAllRules(shop);
 
     return BundleDiscountMapper.toDTO(saved);
   }

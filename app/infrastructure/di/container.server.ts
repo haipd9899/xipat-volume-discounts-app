@@ -8,6 +8,7 @@ import { PrismaBuyXGetYRepository } from "@infrastructure/database/repositories/
 
 // Shopify adapters
 import { ShopifyDiscountAPIClient } from "@infrastructure/shopify/ShopifyDiscountAPIClient";
+import { DiscountSyncService } from "@infrastructure/shopify/DiscountSyncService";
 
 // Tiered Pricing use cases
 import { CreateTieredPricingUseCase } from "@application/use-cases/tiered-pricing/CreateTieredPricingUseCase";
@@ -31,6 +32,9 @@ import { GetBuyXGetYUseCase } from "@application/use-cases/buy-x-get-y/GetBuyXGe
 import { ListBuyXGetYUseCase } from "@application/use-cases/buy-x-get-y/ListBuyXGetYUseCase";
 
 export interface AppContainer {
+  // Sync
+  discountSync: DiscountSyncService;
+
   // Tiered Pricing
   createTieredPricing: CreateTieredPricingUseCase;
   updateTieredPricing: UpdateTieredPricingUseCase;
@@ -76,27 +80,29 @@ export function createContainer(
 
   // Shopify adapters
   const shopifyDiscountAPI = new ShopifyDiscountAPIClient(admin);
+  const discountSync = new DiscountSyncService(admin, tieredPricingRepo, bundleDiscountRepo, buyXGetYRepo);
 
   // Wire use cases
   return {
+    discountSync,
     // Tiered Pricing
-    createTieredPricing: new CreateTieredPricingUseCase(tieredPricingRepo, shopifyDiscountAPI),
-    updateTieredPricing: new UpdateTieredPricingUseCase(tieredPricingRepo, shopifyDiscountAPI),
-    deleteTieredPricing: new DeleteTieredPricingUseCase(tieredPricingRepo, shopifyDiscountAPI),
+    createTieredPricing: new CreateTieredPricingUseCase(tieredPricingRepo, discountSync),
+    updateTieredPricing: new UpdateTieredPricingUseCase(tieredPricingRepo, discountSync),
+    deleteTieredPricing: new DeleteTieredPricingUseCase(tieredPricingRepo, discountSync),
     getTieredPricing: new GetTieredPricingUseCase(tieredPricingRepo),
     listTieredPricing: new ListTieredPricingUseCase(tieredPricingRepo),
 
     // Bundle Discount
-    createBundleDiscount: new CreateBundleDiscountUseCase(bundleDiscountRepo, shopifyDiscountAPI),
-    updateBundleDiscount: new UpdateBundleDiscountUseCase(bundleDiscountRepo, shopifyDiscountAPI),
-    deleteBundleDiscount: new DeleteBundleDiscountUseCase(bundleDiscountRepo, shopifyDiscountAPI),
+    createBundleDiscount: new CreateBundleDiscountUseCase(bundleDiscountRepo, discountSync),
+    updateBundleDiscount: new UpdateBundleDiscountUseCase(bundleDiscountRepo, discountSync),
+    deleteBundleDiscount: new DeleteBundleDiscountUseCase(bundleDiscountRepo, discountSync),
     getBundleDiscount: new GetBundleDiscountUseCase(bundleDiscountRepo),
     listBundleDiscounts: new ListBundleDiscountsUseCase(bundleDiscountRepo),
 
     // Buy X Get Y
-    createBuyXGetY: new CreateBuyXGetYUseCase(buyXGetYRepo, shopifyDiscountAPI),
-    updateBuyXGetY: new UpdateBuyXGetYUseCase(buyXGetYRepo, shopifyDiscountAPI),
-    deleteBuyXGetY: new DeleteBuyXGetYUseCase(buyXGetYRepo, shopifyDiscountAPI),
+    createBuyXGetY: new CreateBuyXGetYUseCase(buyXGetYRepo, discountSync),
+    updateBuyXGetY: new UpdateBuyXGetYUseCase(buyXGetYRepo, discountSync),
+    deleteBuyXGetY: new DeleteBuyXGetYUseCase(buyXGetYRepo, discountSync),
     getBuyXGetY: new GetBuyXGetYUseCase(buyXGetYRepo),
     listBuyXGetY: new ListBuyXGetYUseCase(buyXGetYRepo),
   };

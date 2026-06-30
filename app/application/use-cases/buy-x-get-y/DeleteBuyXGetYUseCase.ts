@@ -1,20 +1,21 @@
 import type { IBuyXGetYRepository } from "@domain/repository-interfaces/IBuyXGetYRepository";
-import type { IShopifyDiscountAPI } from "../../ports/IShopifyDiscountAPI";
+import type { IDiscountSyncPort } from "../../ports/IDiscountSyncPort";
 
 export class DeleteBuyXGetYUseCase {
   constructor(
     private readonly repository: IBuyXGetYRepository,
-    private readonly shopifyDiscountAPI: IShopifyDiscountAPI,
+    private readonly discountSync: IDiscountSyncPort,
   ) {}
 
-  async execute(id: string): Promise<void> {
+  async execute(id: string, shop: string): Promise<void> {
     const entity = await this.repository.findById(id);
     if (!entity) throw new Error(`Buy X Get Y not found: ${id}`);
 
-    if (entity.shopifyDiscountId) {
-      await this.shopifyDiscountAPI.deleteAutomaticDiscount(entity.shopifyDiscountId);
-    }
-
     await this.repository.delete(id);
+    try {
+      await this.discountSync.syncAllRules(shop);
+    } catch (err) {
+      console.error("[DeleteBuyXGetY] Sync after delete failed:", err);
+    }
   }
 }

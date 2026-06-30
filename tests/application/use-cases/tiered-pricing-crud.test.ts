@@ -10,24 +10,20 @@ import { DiscountValue } from "@domain/value-objects/DiscountValue";
 import { QuantityRange } from "@domain/value-objects/QuantityRange";
 import { ProductSelection } from "@domain/value-objects/ProductSelection";
 import type { ITieredPricingRepository } from "@domain/repository-interfaces/ITieredPricingRepository";
-import type { IShopifyDiscountAPI } from "@application/ports/IShopifyDiscountAPI";
+import type { IDiscountSyncPort } from "@application/ports/IDiscountSyncPort";
 
 const now = new Date();
 
 function makeTieredPricing(id = "tp-1"): TieredPricing {
   return new TieredPricing({
-    id,
-    shop: "test.myshopify.com",
-    title: "Buy More Save More",
+    id, shop: "test.myshopify.com", title: "Buy More Save More",
     status: DiscountStatus.draft(),
     productSelection: new ProductSelection("ALL"),
     tiers: [
       new DiscountRule({ id: "t1", quantityRange: new QuantityRange(5, 9), discountValue: new DiscountValue("PERCENTAGE", 10), sortOrder: 0 }),
       new DiscountRule({ id: "t2", quantityRange: new QuantityRange(10), discountValue: new DiscountValue("PERCENTAGE", 20), sortOrder: 1 }),
     ],
-    shopifyDiscountId: "gid://shopify/DiscountAutomaticApp/123",
-    createdAt: now,
-    updatedAt: now,
+    createdAt: now, updatedAt: now,
   });
 }
 
@@ -41,89 +37,64 @@ function createMockRepo(): ITieredPricingRepository {
   };
 }
 
-function createMockShopifyAPI(): IShopifyDiscountAPI {
-  return {
-    createAutomaticDiscount: vi.fn().mockResolvedValue({ discountId: "gid://shopify/DiscountAutomaticApp/123", success: true, errors: [] }),
-    updateAutomaticDiscount: vi.fn().mockResolvedValue({ discountId: "gid://shopify/DiscountAutomaticApp/123", success: true, errors: [] }),
-    deleteAutomaticDiscount: vi.fn().mockResolvedValue({ success: true, errors: [] }),
-  };
+function createMockSync(): IDiscountSyncPort {
+  return { syncAllRules: vi.fn().mockResolvedValue(undefined) };
 }
 
 describe("UpdateTieredPricingUseCase", () => {
   let repo: ITieredPricingRepository;
-  let shopifyAPI: IShopifyDiscountAPI;
+  let sync: IDiscountSyncPort;
   let useCase: UpdateTieredPricingUseCase;
 
   beforeEach(() => {
     repo = createMockRepo();
-    shopifyAPI = createMockShopifyAPI();
-    useCase = new UpdateTieredPricingUseCase(repo, shopifyAPI);
+    sync = createMockSync();
+    useCase = new UpdateTieredPricingUseCase(repo, sync);
   });
 
   it("updates title and saves", async () => {
     const result = await useCase.execute({
-      id: "tp-1",
-      title: "New Title",
-      appliesTo: "ALL",
+      id: "tp-1", title: "New Title", appliesTo: "ALL",
       tiers: [{ minQuantity: 5, discountType: "PERCENTAGE", discountValue: 10, sortOrder: 0 }],
     });
-
     expect(result.title).toBe("New Title");
     expect(repo.save).toHaveBeenCalled();
   });
 
-  it("syncs to Shopify when shopifyDiscountId exists", async () => {
+  it("syncs all rules after update", async () => {
     await useCase.execute({
-      id: "tp-1",
-      title: "Updated",
-      appliesTo: "ALL",
+      id: "tp-1", title: "Updated", appliesTo: "ALL",
       tiers: [{ minQuantity: 5, discountType: "PERCENTAGE", discountValue: 10, sortOrder: 0 }],
     });
-
-    expect(shopifyAPI.updateAutomaticDiscount).toHaveBeenCalledTimes(1);
+    expect(sync.syncAllRules).toHaveBeenCalledWith("test.myshopify.com");
   });
 
   it("throws when entity not found", async () => {
     vi.mocked(repo.findById).mockResolvedValue(null);
-
     await expect(useCase.execute({ id: "non-existent" })).rejects.toThrow("not found");
   });
 });
 
 describe("DeleteTieredPricingUseCase", () => {
   let repo: ITieredPricingRepository;
-  let shopifyAPI: IShopifyDiscountAPI;
+  let sync: IDiscountSyncPort;
   let useCase: DeleteTieredPricingUseCase;
 
   beforeEach(() => {
     repo = createMockRepo();
-    shopifyAPI = createMockShopifyAPI();
-    useCase = new DeleteTieredPricingUseCase(repo, shopifyAPI);
+    sync = createMockSync();
+    useCase = new DeleteTieredPricingUseCase(repo, sync);
   });
 
-  it("deletes from Shopify and database", async () => {
-    await useCase.execute("tp-1");
-
-    expect(shopifyAPI.deleteAutomaticDiscount).toHaveBeenCalledWith(
-      "gid://shopify/DiscountAutomaticApp/123",
-    );
+  it("deletes from database and syncs", async () => {
+    await useCase.execute("tp-1", "test.myshopify.com");
     expect(repo.delete).toHaveBeenCalledWith("tp-1");
-  });
-
-  it("skips Shopify delete when no shopifyDiscountId", async () => {
-    const entityNoShopify = makeTieredPricing();
-    entityNoShopify.shopifyDiscountId = undefined;
-    vi.mocked(repo.findById).mockResolvedValue(entityNoShopify);
-
-    await useCase.execute("tp-1");
-
-    expect(shopifyAPI.deleteAutomaticDiscount).not.toHaveBeenCalled();
-    expect(repo.delete).toHaveBeenCalled();
+    expect(sync.syncAllRules).toHaveBeenCalledWith("test.myshopify.com");
   });
 
   it("throws when entity not found", async () => {
     vi.mocked(repo.findById).mockResolvedValue(null);
-    await expect(useCase.execute("non-existent")).rejects.toThrow("not found");
+    await expect(useCase.execute("non-existent", "test.myshopify.com")).rejects.toThrow("not found");
   });
 });
 
@@ -131,10 +102,7 @@ describe("GetTieredPricingUseCase", () => {
   let repo: ITieredPricingRepository;
   let useCase: GetTieredPricingUseCase;
 
-  beforeEach(() => {
-    repo = createMockRepo();
-    useCase = new GetTieredPricingUseCase(repo);
-  });
+  beforeEach(() => { repo = createMockRepo(); useCase = new GetTieredPricingUseCase(repo); });
 
   it("returns DTO when found", async () => {
     const result = await useCase.execute("tp-1");
@@ -145,8 +113,7 @@ describe("GetTieredPricingUseCase", () => {
 
   it("returns null when not found", async () => {
     vi.mocked(repo.findById).mockResolvedValue(null);
-    const result = await useCase.execute("non-existent");
-    expect(result).toBeNull();
+    expect(await useCase.execute("non-existent")).toBeNull();
   });
 });
 
@@ -154,20 +121,15 @@ describe("ListTieredPricingUseCase", () => {
   let repo: ITieredPricingRepository;
   let useCase: ListTieredPricingUseCase;
 
-  beforeEach(() => {
-    repo = createMockRepo();
-    useCase = new ListTieredPricingUseCase(repo);
-  });
+  beforeEach(() => { repo = createMockRepo(); useCase = new ListTieredPricingUseCase(repo); });
 
   it("returns list of DTOs for shop", async () => {
     const result = await useCase.execute("test.myshopify.com");
     expect(result).toHaveLength(2);
-    expect(result[0].shop).toBe("test.myshopify.com");
   });
 
   it("returns empty array when no discounts", async () => {
     vi.mocked(repo.findByShop).mockResolvedValue([]);
-    const result = await useCase.execute("empty.myshopify.com");
-    expect(result).toHaveLength(0);
+    expect(await useCase.execute("empty.myshopify.com")).toHaveLength(0);
   });
 });

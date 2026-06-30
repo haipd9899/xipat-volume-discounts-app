@@ -7,11 +7,24 @@ import type {
 
 const EMPTY_RESULT: FunctionRunResult = { operations: [] };
 
+// ─── Config types ─────────────────────────────────────────────────────────────
+
 interface TierConfig {
-  minQuantity: number;
+  minQuantity?: number;
   maxQuantity?: number | null;
+  minQty?: number;      // backward compat
+  maxQty?: number | null; // backward compat
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: number;
+}
+
+interface TieredRule {
+  id: string;
+  title?: string;
+  appliesTo: "PRODUCTS" | "COLLECTIONS" | "ALL";
+  productIds: string[];
+  collectionIds?: string[];
+  tiers: TierConfig[];
 }
 
 interface BundleProductConfig {
@@ -19,54 +32,44 @@ interface BundleProductConfig {
   quantity?: number;
 }
 
-interface DiscountConfig {
-  type: "TIERED" | "BUNDLE" | "BUY_X_GET_Y";
-  tiers?: TierConfig[];
-  appliesTo?: "PRODUCTS" | "COLLECTIONS" | "ALL";
-  productIds?: string[];
-  products?: BundleProductConfig[];
-  discountType?: "PERCENTAGE" | "FIXED_AMOUNT" | "FREE";
-  discountValue?: number;
-  buyProductIds?: string[];
-  buyType?: "PRODUCTS" | "COLLECTIONS";
-  buyQuantity?: number;
-  getProductIds?: string[];
-  getType?: "PRODUCTS" | "COLLECTIONS";
-  getQuantity?: number;
-  maxUses?: number;
+interface BundleRule {
+  id: string;
+  title?: string;
+  products: BundleProductConfig[];
+  discountType: "PERCENTAGE" | "FIXED_AMOUNT";
+  discountValue: number;
 }
 
-type EligibleLine = {
+interface BxgyRule {
+  id: string;
+  title?: string;
+  buyType: "PRODUCTS" | "COLLECTIONS";
+  buyProductIds: string[];
+  buyQuantity: number;
+  getType: "PRODUCTS" | "COLLECTIONS";
+  getProductIds: string[];
+  getQuantity: number;
+  discountType: "PERCENTAGE" | "FREE";
+  discountValue: number;
+  maxUses?: number | null;
+}
+
+interface CombinedConfig {
+  tiered?: TieredRule[];
+  bundle?: BundleRule[];
+  bxgy?: BxgyRule[];
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+type CartLine = {
   cartLineId: string;
   quantity: number;
   productId: string;
 };
 
-export function cartLinesDiscountsGenerateRun(input: RunInput): FunctionRunResult {
-  const metafieldValue = input?.discount?.metafield?.value;
-  if (!metafieldValue) return EMPTY_RESULT;
-
-  let config: DiscountConfig;
-  try {
-    config = JSON.parse(metafieldValue);
-  } catch {
-    return EMPTY_RESULT;
-  }
-
-  switch (config.type) {
-    case "TIERED":
-      return handleTieredPricing(input, config);
-    case "BUNDLE":
-      return handleBundle(input, config);
-    case "BUY_X_GET_Y":
-      return handleBuyXGetY(input, config);
-    default:
-      return EMPTY_RESULT;
-  }
-}
-
-function getEligibleLines(input: RunInput): EligibleLine[] {
-  const lines: EligibleLine[] = [];
+function getEligibleLines(input: RunInput): CartLine[] {
+  const lines: CartLine[] = [];
   for (const line of input.cart.lines) {
     if (line.merchandise.__typename !== "ProductVariant") continue;
     if (line.merchandise.product.isGiftCard) continue;
@@ -79,167 +82,200 @@ function getEligibleLines(input: RunInput): EligibleLine[] {
   return lines;
 }
 
-function makeResult(candidates: ProductDiscountCandidate[]): FunctionRunResult {
-  if (candidates.length === 0) return EMPTY_RESULT;
+function makeCandidate(
+  targets: { cartLine: { id: string; quantity?: number } }[],
+  discountType: string,
+  discountValue: number,
+  message: string,
+): ProductDiscountCandidate {
+  const value =
+    discountType === "PERCENTAGE" || discountType === "FREE"
+      ? { percentage: { value: String(discountType === "FREE" ? 100 : discountValue) } }
+      : { fixedAmount: { amount: String(discountValue), appliesToEachItem: true } };
+
+  return { targets, value, message };
+}
+
+// ─── Tiered ───────────────────────────────────────────────────────────────────
+
+function applyTieredRules(input: RunInput, rules: TieredRule[]): ProductDiscountCandidate[] {
+  const allLines = getEligibleLines(input);
+  const candidates: ProductDiscountCandidate[] = [];
+
+  for (const rule of rules) {
+    const eligible = allLines.filter((line) => {
+      if (rule.appliesTo === "ALL") return true;
+      if (rule.appliesTo === "PRODUCTS") return rule.productIds.includes(line.productId);
+      return false;
+    });
+    if (!eligible.length) continue;
+
+    const totalQty = eligible.reduce((s, l) => s + l.quantity, 0);
+    const sorted = [...rule.tiers].sort((a, b) => (b.minQuantity ?? b.minQty ?? 0) - (a.minQuantity ?? a.minQty ?? 0));
+    const tier = sorted.find((t) => {
+      const min = t.minQuantity ?? t.minQty ?? 0;
+      const max = t.maxQuantity ?? t.maxQty ?? null;
+      return totalQty >= min && (max == null || totalQty <= max);
+    });
+    if (!tier) continue;
+
+    const tierMin = tier.minQuantity ?? tier.minQty ?? 0;
+    candidates.push(
+      makeCandidate(
+        eligible.map((l) => ({ cartLine: { id: l.cartLineId } })),
+        tier.discountType,
+        tier.discountValue,
+        rule.title ?? `Buy ${tierMin}+ save ${tier.discountType === "PERCENTAGE" ? `${tier.discountValue}%` : `$${tier.discountValue}`}`,
+      ),
+    );
+  }
+
+  return candidates;
+}
+
+// ─── Bundle ───────────────────────────────────────────────────────────────────
+
+function applyBundleRules(input: RunInput, rules: BundleRule[]): ProductDiscountCandidate[] {
+  const allLines = getEligibleLines(input);
+  const candidates: ProductDiscountCandidate[] = [];
+
+  for (const rule of rules) {
+    const cartMap = new Map<string, { quantity: number; cartLineId: string }>();
+    for (const line of allLines) {
+      const cur = cartMap.get(line.productId) ?? { quantity: 0, cartLineId: "" };
+      cur.quantity += line.quantity;
+      cur.cartLineId = line.cartLineId;
+      cartMap.set(line.productId, cur);
+    }
+
+    const allPresent = rule.products.every((req) => {
+      const inCart = cartMap.get(req.productId);
+      return inCart && inCart.quantity >= (req.quantity ?? 1);
+    });
+    if (!allPresent) continue;
+
+    const targets = rule.products
+      .map((req) => {
+        const inCart = cartMap.get(req.productId);
+        return inCart ? { cartLine: { id: inCart.cartLineId } } : null;
+      })
+      .filter((t): t is { cartLine: { id: string } } => t !== null);
+
+    candidates.push(
+      makeCandidate(
+        targets,
+        rule.discountType,
+        rule.discountValue,
+        rule.title ?? `Bundle: ${rule.discountType === "PERCENTAGE" ? `${rule.discountValue}% off` : `$${rule.discountValue} off`}`,
+      ),
+    );
+  }
+
+  return candidates;
+}
+
+// ─── Buy X Get Y ──────────────────────────────────────────────────────────────
+
+function applyBxgyRules(input: RunInput, rules: BxgyRule[]): ProductDiscountCandidate[] {
+  const allLines = getEligibleLines(input);
+  const candidates: ProductDiscountCandidate[] = [];
+
+  for (const rule of rules) {
+    let buyCount = 0;
+    for (const line of allLines) {
+      if (rule.buyType === "PRODUCTS" && rule.buyProductIds.includes(line.productId)) {
+        buyCount += line.quantity;
+      }
+    }
+    if (buyCount < rule.buyQuantity) continue;
+
+    const timesMet = Math.floor(buyCount / rule.buyQuantity);
+    const uses = rule.maxUses ? Math.min(timesMet, rule.maxUses) : timesMet;
+    const maxGetQty = uses * rule.getQuantity;
+
+    const targets: { cartLine: { id: string; quantity: number } }[] = [];
+    let applied = 0;
+
+    for (const line of allLines) {
+      if (applied >= maxGetQty) break;
+      if (rule.getType === "PRODUCTS" && rule.getProductIds.includes(line.productId)) {
+        const qty = Math.min(line.quantity, maxGetQty - applied);
+        targets.push({ cartLine: { id: line.cartLineId, quantity: qty } });
+        applied += qty;
+      }
+    }
+
+    if (!targets.length) continue;
+
+    candidates.push(
+      makeCandidate(
+        targets,
+        rule.discountType,
+        rule.discountValue,
+        rule.title ?? (rule.discountType === "FREE"
+          ? `Buy ${rule.buyQuantity}, get ${rule.getQuantity} free!`
+          : `Buy ${rule.buyQuantity}, get ${rule.getQuantity} at ${rule.discountValue}% off`),
+      ),
+    );
+  }
+
+  return candidates;
+}
+
+// ─── Entry point ──────────────────────────────────────────────────────────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseConfig(raw: any): CombinedConfig {
+  // New combined format: { tiered: [...], bundle: [...], bxgy: [...] }
+  if (raw.tiered !== undefined || raw.bundle !== undefined || raw.bxgy !== undefined) {
+    return raw as CombinedConfig;
+  }
+  // Old single-type format: { type: "TIERED", tiers: [...], appliesTo: "ALL", ... }
+  if (raw.type === "TIERED") {
+    return {
+      tiered: [{
+        id: "legacy",
+        appliesTo: raw.appliesTo ?? "ALL",
+        productIds: raw.productIds ?? [],
+        collectionIds: raw.collectionIds ?? [],
+        tiers: raw.tiers ?? [],
+      }],
+    };
+  }
+  if (raw.type === "BUNDLE") {
+    return { bundle: [{ id: "legacy", products: raw.products ?? [], discountType: raw.discountType, discountValue: raw.discountValue }] };
+  }
+  if (raw.type === "BXGY") {
+    return { bxgy: [{ id: "legacy", ...raw }] };
+  }
+  return {};
+}
+
+export function cartLinesDiscountsGenerateRun(input: RunInput): FunctionRunResult {
+  const metafieldValue = input?.discount?.metafield?.value;
+  if (!metafieldValue) return EMPTY_RESULT;
+
+  let config: CombinedConfig;
+  try {
+    config = parseConfig(JSON.parse(metafieldValue));
+  } catch {
+    return EMPTY_RESULT;
+  }
+
+  let candidates: ProductDiscountCandidate[] = applyTieredRules(input, config.tiered ?? []);
+  if (!candidates.length) candidates = applyBundleRules(input, config.bundle ?? []);
+  if (!candidates.length) candidates = applyBxgyRules(input, config.bxgy ?? []);
+
+  if (!candidates.length) return EMPTY_RESULT;
+
   return {
     operations: [
       {
         productDiscountsAdd: {
           candidates,
-          selectionStrategy: "FIRST" as ProductDiscountSelectionStrategy,
+          selectionStrategy: "ALL" as ProductDiscountSelectionStrategy,
         },
       },
     ],
   };
-}
-
-function handleTieredPricing(input: RunInput, config: DiscountConfig): FunctionRunResult {
-  const { tiers, appliesTo, productIds } = config;
-  if (!tiers || tiers.length === 0) return EMPTY_RESULT;
-
-  const allLines = getEligibleLines(input);
-  const eligibleLines = allLines.filter((line) => {
-    if (appliesTo === "ALL") return true;
-    if (appliesTo === "PRODUCTS") return productIds?.includes(line.productId);
-    return false;
-  });
-
-  if (eligibleLines.length === 0) return EMPTY_RESULT;
-
-  const totalQuantity = eligibleLines.reduce((sum, line) => sum + line.quantity, 0);
-
-  const sortedTiers = [...tiers].sort((a, b) => b.minQuantity - a.minQuantity);
-  const applicableTier = sortedTiers.find(
-    (tier) =>
-      totalQuantity >= tier.minQuantity &&
-      (tier.maxQuantity == null || totalQuantity <= tier.maxQuantity),
-  );
-
-  if (!applicableTier) return EMPTY_RESULT;
-
-  const value =
-    applicableTier.discountType === "PERCENTAGE"
-      ? { percentage: { value: String(applicableTier.discountValue) } }
-      : { fixedAmount: { amount: String(applicableTier.discountValue), appliesToEachItem: true } };
-
-  const candidate: ProductDiscountCandidate = {
-    targets: eligibleLines.map((line) => ({ cartLine: { id: line.cartLineId } })),
-    value,
-    message: `Buy ${applicableTier.minQuantity}+ save ${
-      applicableTier.discountType === "PERCENTAGE"
-        ? `${applicableTier.discountValue}%`
-        : `$${applicableTier.discountValue}`
-    }`,
-  };
-
-  return makeResult([candidate]);
-}
-
-function handleBundle(input: RunInput, config: DiscountConfig): FunctionRunResult {
-  const { products, discountType, discountValue } = config;
-  if (!products || products.length === 0) return EMPTY_RESULT;
-
-  const allLines = getEligibleLines(input);
-
-  const cartProductMap = new Map<string, { quantity: number; cartLineId: string }>();
-  for (const line of allLines) {
-    const existing = cartProductMap.get(line.productId) || { quantity: 0, cartLineId: "" };
-    existing.quantity += line.quantity;
-    existing.cartLineId = line.cartLineId;
-    cartProductMap.set(line.productId, existing);
-  }
-
-  const allPresent = products.every((req) => {
-    const inCart = cartProductMap.get(req.productId);
-    return inCart && inCart.quantity >= (req.quantity || 1);
-  });
-
-  if (!allPresent) return EMPTY_RESULT;
-
-  const targets = products
-    .map((req) => {
-      const inCart = cartProductMap.get(req.productId);
-      return inCart ? { cartLine: { id: inCart.cartLineId } } : null;
-    })
-    .filter((t): t is { cartLine: { id: string } } => t !== null);
-
-  const value =
-    discountType === "PERCENTAGE"
-      ? { percentage: { value: String(discountValue) } }
-      : { fixedAmount: { amount: String(discountValue), appliesToEachItem: true } };
-
-  const candidate: ProductDiscountCandidate = {
-    targets,
-    value,
-    message: `Bundle discount: ${
-      discountType === "PERCENTAGE" ? `${discountValue}% off` : `$${discountValue} off`
-    }`,
-  };
-
-  return makeResult([candidate]);
-}
-
-function handleBuyXGetY(input: RunInput, config: DiscountConfig): FunctionRunResult {
-  const {
-    buyProductIds,
-    buyType,
-    buyQuantity,
-    getProductIds,
-    getType,
-    getQuantity,
-    discountType,
-    discountValue,
-    maxUses,
-  } = config;
-
-  const allLines = getEligibleLines(input);
-
-  let buyCount = 0;
-  for (const line of allLines) {
-    if (buyType === "PRODUCTS" && buyProductIds?.includes(line.productId)) {
-      buyCount += line.quantity;
-    }
-  }
-
-  if (buyCount < (buyQuantity || 1)) return EMPTY_RESULT;
-
-  const timesMet = Math.floor(buyCount / (buyQuantity || 1));
-  const applicableUses = maxUses ? Math.min(timesMet, maxUses) : timesMet;
-
-  const getTargets: { cartLineId: string; qty: number }[] = [];
-  let getApplied = 0;
-  const maxGetQuantity = applicableUses * (getQuantity || 1);
-
-  for (const line of allLines) {
-    if (getApplied >= maxGetQuantity) break;
-
-    let isGetProduct = false;
-    if (getType === "PRODUCTS" && getProductIds?.includes(line.productId)) {
-      isGetProduct = true;
-    }
-
-    if (isGetProduct) {
-      const qtyToDiscount = Math.min(line.quantity, maxGetQuantity - getApplied);
-      getTargets.push({ cartLineId: line.cartLineId, qty: qtyToDiscount });
-      getApplied += qtyToDiscount;
-    }
-  }
-
-  if (getTargets.length === 0) return EMPTY_RESULT;
-
-  const pctValue = discountType === "FREE" ? 100 : (discountValue || 0);
-  const value = { percentage: { value: String(pctValue) } };
-
-  const candidate: ProductDiscountCandidate = {
-    targets: getTargets.map((t) => ({
-      cartLine: { id: t.cartLineId, quantity: t.qty },
-    })),
-    value,
-    message:
-      discountType === "FREE"
-        ? `Buy ${buyQuantity}, get ${getQuantity} free!`
-        : `Buy ${buyQuantity}, get ${getQuantity} at ${discountValue}% off`,
-  };
-
-  return makeResult([candidate]);
 }

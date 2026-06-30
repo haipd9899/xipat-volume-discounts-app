@@ -9,7 +9,7 @@ import { DiscountStatus } from "@domain/value-objects/DiscountStatus";
 import { DiscountValue } from "@domain/value-objects/DiscountValue";
 import { ProductSelection } from "@domain/value-objects/ProductSelection";
 import type { IBuyXGetYRepository } from "@domain/repository-interfaces/IBuyXGetYRepository";
-import type { IShopifyDiscountAPI } from "@application/ports/IShopifyDiscountAPI";
+
 import type { CreateBuyXGetYRequest } from "@application/dtos/BuyXGetYDTO";
 import { InvalidDiscountError } from "@domain/errors/DomainError";
 

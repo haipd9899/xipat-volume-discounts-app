@@ -50,7 +50,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   try {
     if (intent === "delete") {
-      await container.deleteTieredPricing.execute(params.id!);
+      await container.deleteTieredPricing.execute(params.id!, session.shop);
       return redirect("/app/tiered-pricing");
     }
 

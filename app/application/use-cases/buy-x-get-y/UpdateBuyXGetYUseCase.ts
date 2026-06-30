@@ -1,14 +1,14 @@
 import { DiscountValue } from "@domain/value-objects/DiscountValue";
 import { ProductSelection } from "@domain/value-objects/ProductSelection";
 import type { IBuyXGetYRepository } from "@domain/repository-interfaces/IBuyXGetYRepository";
-import type { IShopifyDiscountAPI } from "../../ports/IShopifyDiscountAPI";
+import type { IDiscountSyncPort } from "../../ports/IDiscountSyncPort";
 import type { UpdateBuyXGetYRequest, BuyXGetYDTO } from "../../dtos/BuyXGetYDTO";
 import { BuyXGetYMapper } from "../../mappers/BuyXGetYMapper";
 
 export class UpdateBuyXGetYUseCase {
   constructor(
     private readonly repository: IBuyXGetYRepository,
-    private readonly shopifyDiscountAPI: IShopifyDiscountAPI,
+    private readonly discountSync: IDiscountSyncPort,
   ) {}
 
   async execute(input: UpdateBuyXGetYRequest): Promise<BuyXGetYDTO> {
@@ -44,31 +44,7 @@ export class UpdateBuyXGetYUseCase {
     entity.updatedAt = new Date();
 
     const saved = await this.repository.save(entity);
-
-    if (saved.shopifyDiscountId) {
-      const metafieldConfig = JSON.stringify({
-        type: "BUY_X_GET_Y",
-        buyProductIds: saved.buySelection.productIds,
-        buyCollectionIds: saved.buySelection.collectionIds,
-        buyType: saved.buySelection.type,
-        buyQuantity: saved.buyQuantity,
-        getProductIds: saved.getSelection.productIds,
-        getCollectionIds: saved.getSelection.collectionIds,
-        getType: saved.getSelection.type,
-        getQuantity: saved.getQuantity,
-        discountType: saved.discountValue.type,
-        discountValue: saved.discountValue.value,
-        maxUses: saved.maxUses,
-      });
-
-      await this.shopifyDiscountAPI.updateAutomaticDiscount({
-        discountId: saved.shopifyDiscountId,
-        title: saved.title,
-        startsAt: saved.startsAt?.toISOString(),
-        endsAt: saved.endsAt?.toISOString(),
-        metafieldConfig,
-      });
-    }
+    await this.discountSync.syncAllRules(entity.shop);
 
     return BuyXGetYMapper.toDTO(saved);
   }

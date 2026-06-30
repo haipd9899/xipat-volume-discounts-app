@@ -140,6 +140,7 @@ model AppSettings {
   enableBundleDiscount  Boolean  @default(true)
   enableBuyXGetY        Boolean  @default(true)
   defaultLanguage       String   @default("en")
+  shopifyDiscountId     String?  // GID of the single discount node for this shop
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }
