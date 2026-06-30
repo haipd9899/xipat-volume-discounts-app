@@ -1,6 +1,6 @@
 export interface CreateDiscountInput {
   title: string;
-  functionId: string;
+  functionId?: string; // unused — resolved from SHOPIFY_DISCOUNT_FUNCTION_ID env var
   startsAt?: string;
   endsAt?: string;
   metafieldConfig: string; // JSON string of discount configuration

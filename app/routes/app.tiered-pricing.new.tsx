@@ -48,10 +48,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
     return redirect(`/app/tiered-pricing/${result.id}`);
   } catch (error) {
-    return data(
-      { error: error instanceof DomainError ? error.message : "Failed to create discount" },
-      { status: 400 },
-    );
+    const message = error instanceof Error ? error.message : "Failed to create discount";
+    console.error("[CreateTieredPricing]", error);
+    return data({ error: message }, { status: 400 });
   }
 };
 

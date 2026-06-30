@@ -70,7 +70,6 @@ export class CreateTieredPricingUseCase {
 
     const result = await this.shopifyDiscountAPI.createAutomaticDiscount({
       title: saved.title,
-      functionId: process.env.SHOPIFY_DISCOUNT_FUNCTION_ID || "",
       startsAt: saved.startsAt?.toISOString(),
       endsAt: saved.endsAt?.toISOString(),
       metafieldConfig,
