@@ -1,0 +1,7 @@
+api_version = "2024-10"
+
+[[extensions]]
+name = "Volume Discounts Widget"
+handle = "volume-discounts-widget"
+uid = "5abd36e8-7200-27a7-1f20-6c4b75ce351999862fb8"
+type = "theme"

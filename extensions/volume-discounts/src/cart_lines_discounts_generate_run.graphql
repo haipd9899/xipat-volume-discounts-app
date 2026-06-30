@@ -1,0 +1,23 @@
+query CartLinesDiscountsGenerateRun {
+  cart {
+    lines {
+      id
+      quantity
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          id
+          product {
+            id
+            isGiftCard
+          }
+        }
+      }
+    }
+  }
+  discount {
+    metafield(namespace: "volume-discounts", key: "config") {
+      value
+    }
+  }
+}

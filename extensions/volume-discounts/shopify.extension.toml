@@ -1,0 +1,27 @@
+api_version = "2025-10"
+
+[[extensions]]
+name = "t:name"
+handle = "volume-discounts"
+type = "function"
+uid = "ff741353-54ed-3d3c-9182-da32499f038e5d91d4d9"
+description = "t:description"
+
+  [[extensions.targeting]]
+  target = "cart.lines.discounts.generate.run"
+  input_query = "src/cart_lines_discounts_generate_run.graphql"
+  export = "cart-lines-discounts-generate-run"
+
+  [[extensions.targeting]]
+  target = "cart.delivery-options.discounts.generate.run"
+  input_query = "src/cart_delivery_options_discounts_generate_run.graphql"
+  export = "cart-delivery-options-discounts-generate-run"
+
+  [extensions.build]
+  command = ""
+  path = "dist/function.wasm"
+
+  [extensions.ui]
+    [extensions.ui.paths]
+    create = "/app/tiered-pricing/new"
+    details = "/app/tiered-pricing/:id"

@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:dev.sqlite"
+}
+
+model Session {
+  id            String    @id
+  shop          String
+  state         String
+  isOnline      Boolean   @default(false)
+  scope         String?
+  expires       DateTime?
+  accessToken   String
+  userId        BigInt?
+  firstName     String?
+  lastName      String?
+  email         String?
+  accountOwner  Boolean   @default(false)
+  locale        String?
+  collaborator  Boolean?  @default(false)
+  emailVerified Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// ==========================================
+// TIERED PRICING
+// ==========================================
+
+model TieredPricing {
+  id                String   @id @default(uuid())
+  shop              String
+  title             String
+  status            String   @default("DRAFT") // DRAFT | ACTIVE | SCHEDULED | EXPIRED
+  appliesTo         String // PRODUCTS | COLLECTIONS | ALL
+  productIds        String? // JSON array of product GIDs
+  collectionIds     String? // JSON array of collection GIDs
+  shopifyDiscountId String? // GID from Shopify automatic discount
+  startsAt          DateTime?
+  endsAt            DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  tiers             Tier[]
+
+  @@index([shop])
+  @@index([status])
+}
+
+model Tier {
+  id              String        @id @default(uuid())
+  tieredPricingId String
+  tieredPricing   TieredPricing @relation(fields: [tieredPricingId], references: [id], onDelete: Cascade)
+  minQuantity     Int
+  maxQuantity     Int?
+  discountType    String // PERCENTAGE | FIXED_AMOUNT
+  discountValue   Float
+  sortOrder       Int           @default(0)
+
+  @@index([tieredPricingId])
+}
+
+// ==========================================
+// BUNDLE DISCOUNT
+// ==========================================
+
+model BundleDiscount {
+  id                String          @id @default(uuid())
+  shop              String
+  title             String
+  status            String          @default("DRAFT")
+  shopifyDiscountId String?
+  discountType      String // PERCENTAGE | FIXED_AMOUNT
+  discountValue     Float
+  startsAt          DateTime?
+  endsAt            DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  bundleProducts    BundleProduct[]
+
+  @@index([shop])
+  @@index([status])
+}
+
+model BundleProduct {
+  id               String         @id @default(uuid())
+  bundleDiscountId String
+  bundleDiscount   BundleDiscount @relation(fields: [bundleDiscountId], references: [id], onDelete: Cascade)
+  productId        String // Shopify product GID
+  variantId        String? // Optional specific variant
+  quantity         Int            @default(1)
+
+  @@index([bundleDiscountId])
+}
+
+// ==========================================
+// BUY X GET Y
+// ==========================================
+
+model BuyXGetY {
+  id                String   @id @default(uuid())
+  shop              String
+  title             String
+  status            String   @default("DRAFT")
+  shopifyDiscountId String?
+  // Buy condition
+  buyType           String // PRODUCTS | COLLECTIONS
+  buyProductIds     String? // JSON
+  buyCollectionIds  String? // JSON
+  buyQuantity       Int
+  // Get reward
+  getType           String // PRODUCTS | COLLECTIONS
+  getProductIds     String? // JSON
+  getCollectionIds  String? // JSON
+  getQuantity       Int
+  // Discount
+  discountType      String // PERCENTAGE | FREE
+  discountValue     Float // 100 for FREE
+  maxUses           Int? // Per order limit
+  startsAt          DateTime?
+  endsAt            DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([shop])
+  @@index([status])
+}
+
+// ==========================================
+// APP SETTINGS
+// ==========================================
+
+model AppSettings {
+  id                    String   @id @default(uuid())
+  shop                  String   @unique
+  enableTieredPricing   Boolean  @default(true)
+  enableBundleDiscount  Boolean  @default(true)
+  enableBuyXGetY        Boolean  @default(true)
+  defaultLanguage       String   @default("en")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}

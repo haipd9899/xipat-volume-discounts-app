@@ -1,0 +1,121 @@
+{% comment %}
+  Volume Discounts - Tier Table Block
+  Displays tiered pricing table on product pages.
+  Reads discount config from app metafields via the app proxy.
+{% endcomment %}
+
+{% schema %}
+{
+  "name": "Volume Discount Table",
+  "target": "head",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "Buy More, Save More"
+    },
+    {
+      "type": "text",
+      "id": "col_quantity",
+      "label": "Quantity column header",
+      "default": "Quantity"
+    },
+    {
+      "type": "text",
+      "id": "col_discount",
+      "label": "Discount column header",
+      "default": "Discount"
+    },
+    {
+      "type": "text",
+      "id": "col_price",
+      "label": "Price column header",
+      "default": "Price per item"
+    },
+    {
+      "type": "text",
+      "id": "upsell_text",
+      "label": "Upsell message template",
+      "default": "Add {quantity} more to save {discount}!"
+    },
+    {
+      "type": "color",
+      "id": "bg_color",
+      "label": "Background color",
+      "default": "#ffffff"
+    },
+    {
+      "type": "color",
+      "id": "text_color",
+      "label": "Text color",
+      "default": "#1a1a1a"
+    },
+    {
+      "type": "color",
+      "id": "highlight_color",
+      "label": "Active tier highlight",
+      "default": "#e8f5e9"
+    },
+    {
+      "type": "range",
+      "id": "border_radius",
+      "label": "Border radius",
+      "min": 0,
+      "max": 20,
+      "step": 2,
+      "default": 8,
+      "unit": "px"
+    }
+  ]
+}
+{% endschema %}
+
+<div
+  class="vd-tier-table"
+  id="vd-tier-table-{{ block.id }}"
+  data-product-id="{{ product.id }}"
+  data-product-price="{{ product.selected_or_first_available_variant.price | money_without_currency }}"
+  style="
+    --vd-bg: {{ block.settings.bg_color }};
+    --vd-text: {{ block.settings.text_color }};
+    --vd-highlight: {{ block.settings.highlight_color }};
+    --vd-radius: {{ block.settings.border_radius }}px;
+  "
+>
+  <h3 class="vd-tier-table__heading">{{ block.settings.heading }}</h3>
+
+  <table class="vd-tier-table__table">
+    <thead>
+      <tr>
+        <th>{{ block.settings.col_quantity }}</th>
+        <th>{{ block.settings.col_discount }}</th>
+        <th>{{ block.settings.col_price }}</th>
+      </tr>
+    </thead>
+    <tbody id="vd-tier-rows-{{ block.id }}">
+      <!-- Populated by JS via app proxy -->
+    </tbody>
+  </table>
+
+  <p class="vd-tier-table__upsell" id="vd-upsell-{{ block.id }}" style="display: none;">
+    {{ block.settings.upsell_text }}
+  </p>
+</div>
+
+{{ 'volume-discounts-widget.css' | asset_url | stylesheet_tag }}
+
+<script src="{{ 'volume-discounts-widget.js' | asset_url }}" defer></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    if (typeof VolumeDiscountsWidget !== 'undefined') {
+      VolumeDiscountsWidget.init({
+        blockId: '{{ block.id }}',
+        productId: '{{ product.id }}',
+        productPrice: {{ product.selected_or_first_available_variant.price | divided_by: 100.0 }},
+        upsellTemplate: {{ block.settings.upsell_text | json }},
+        locale: '{{ request.locale.iso_code | default: "en" }}'
+      });
+    }
+  });
+</script>
